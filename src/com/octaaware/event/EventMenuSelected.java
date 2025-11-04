@@ -1,0 +1,5 @@
+package com.octaaware.event;
+
+public interface EventMenuSelected {
+    void selected(int index);
+}
