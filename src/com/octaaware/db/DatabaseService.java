@@ -18,8 +18,8 @@ import java.util.Map;
 
 public class DatabaseService {
 
-    // Use absolute path in user's home directory to ensure consistent database location
-    // This prevents database file creation in different directories based on working directory
+    // Store database in db folder within project directory
+    private static final String DB_FOLDER_NAME = "db";
     private static final String DB_FILE_NAME = "octaaware.db";
     private static String DB_URL;
     private static DatabaseService instance;
@@ -28,12 +28,14 @@ public class DatabaseService {
     private final Map<String, User> inMemoryUsers = new HashMap<>();
 
     static {
-        // Initialize database path to user's home directory for consistent location
-        // This ensures the database file is always in the same location regardless of
-        // where the application is run from
-        String userHome = System.getProperty("user.home");
-        String dbPath = new File(userHome, DB_FILE_NAME).getAbsolutePath();
+        // Initialize database path to db folder in project directory
+        // Get the project directory (where the application is run from)
+        String projectDir = System.getProperty("user.dir");
+        File dbFolder = new File(projectDir, DB_FOLDER_NAME);
+        File dbFile = new File(dbFolder, DB_FILE_NAME);
+        String dbPath = dbFile.getAbsolutePath();
         DB_URL = "jdbc:sqlite:" + dbPath.replace("\\", "/");
+        System.out.println("[Database] Database will be stored at: " + dbPath);
     }
 
     private DatabaseService() {
@@ -50,14 +52,26 @@ public class DatabaseService {
         if (connection != null && isValidConnection()) {
             return;
         }
+        
+        // Ensure SQLite driver is loaded
+        try {
+            Class.forName("org.sqlite.JDBC");
+        } catch (ClassNotFoundException e) {
+            throw new SQLException("SQLite JDBC driver not found. Please ensure sqlite-jdbc-3.50.3.0.jar is in the classpath.", e);
+        }
+        
         ensureDatabaseFile();
+        System.out.println("[Database] Connecting to database at: " + DB_URL);
         connection = DriverManager.getConnection(DB_URL);
-        // Explicitly set auto-commit to true for SQLite (default but ensures clarity)
-        // SQLite auto-commits each statement, but explicit setting ensures consistency
-        connection.setAutoCommit(true);
+        System.out.println("[Database] Connection established successfully");
+        
+        // Set auto-commit to false for manual transaction control
+        // This ensures proper commit/rollback handling for data integrity
+        connection.setAutoCommit(false);
         createTables();
         seedVehicleCompatibility();
         seedFuelLogs();
+        System.out.println("[Database] Database initialization completed");
     }
 
     /**
@@ -103,19 +117,35 @@ public class DatabaseService {
 
     /**
      * Ensures the database file exists at the determined path.
-     * Uses the same path resolution as DB_URL to maintain consistency.
+     * Creates the db folder if it doesn't exist, then creates the database file.
      */
     private void ensureDatabaseFile() {
-        String userHome = System.getProperty("user.home");
-        File dbFile = new File(userHome, DB_FILE_NAME);
-        if (!dbFile.exists()) {
-            try {
-                // Create parent directories if needed (shouldn't be needed for user.home, but safe)
-                dbFile.getParentFile().mkdirs();
-                dbFile.createNewFile();
-            } catch (Exception e) {
-                throw new IllegalStateException("Unable to create database file at: " + dbFile.getAbsolutePath(), e);
+        String projectDir = System.getProperty("user.dir");
+        File dbFolder = new File(projectDir, DB_FOLDER_NAME);
+        File dbFile = new File(dbFolder, DB_FILE_NAME);
+        
+        try {
+            // Create db folder if it doesn't exist
+            if (!dbFolder.exists()) {
+                boolean created = dbFolder.mkdirs();
+                if (!created) {
+                    throw new IllegalStateException("Unable to create db folder at: " + dbFolder.getAbsolutePath());
+                }
+                System.out.println("[Database] Created db folder: " + dbFolder.getAbsolutePath());
             }
+            
+            // Create database file if it doesn't exist
+            if (!dbFile.exists()) {
+                boolean created = dbFile.createNewFile();
+                if (!created) {
+                    throw new IllegalStateException("Unable to create database file at: " + dbFile.getAbsolutePath());
+                }
+                System.out.println("[Database] Created database file: " + dbFile.getAbsolutePath());
+            } else {
+                System.out.println("[Database] Using existing database file: " + dbFile.getAbsolutePath());
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to create database file at: " + dbFile.getAbsolutePath(), e);
         }
     }
 
@@ -151,6 +181,11 @@ public class DatabaseService {
             stmt.execute(createFuelLogs);
             stmt.execute(createVehicleCompatibility);
             stmt.execute(createUsers);
+            connection.commit();
+            System.out.println("[Database] Commit successful: createTables");
+        } catch (SQLException e) {
+            connection.rollback();
+            throw e;
         }
     }
 
@@ -164,10 +199,12 @@ public class DatabaseService {
                     addVehicleBatch(ps, "Honda", "City", 2020, "E10 Compatible");
                     addVehicleBatch(ps, "Hyundai", "Creta", 2022, "E20 Compatible");
                 }
-                // Explicit commit to ensure data is persisted to disk
-                // SQLite auto-commits, but explicit commit ensures immediate persistence
                 connection.commit();
+                System.out.println("[Database] Commit successful: seedVehicleCompatibility");
             }
+        } catch (SQLException e) {
+            connection.rollback();
+            throw e;
         }
     }
 
@@ -182,9 +219,12 @@ public class DatabaseService {
                     addFuelLogBatch(ps, LocalDate.of(2025, 10, 2), 13420, 38.0, 3210.0, "BPCL Whitefield");
                     addFuelLogBatch(ps, LocalDate.of(2025, 10, 9), 13830, 42.0, 3640.0, "HPCL MG Road");
                 }
-                // Explicit commit to ensure data is persisted to disk
                 connection.commit();
+                System.out.println("[Database] Commit successful: seedFuelLogs");
             }
+        } catch (SQLException e) {
+            connection.rollback();
+            throw e;
         }
     }
 
@@ -224,9 +264,11 @@ public class DatabaseService {
             ps.setDouble(4, log.getCost());
             ps.setString(5, log.getLocation());
             ps.executeUpdate();
-            // Explicit commit ensures the insert is immediately persisted to the database file
-            // This is critical for SQLite to write changes to disk
             connection.commit();
+            System.out.println("[Database] Commit successful: addFuelLog");
+        } catch (SQLException e) {
+            connection.rollback();
+            throw e;
         }
     }
 
@@ -430,10 +472,15 @@ public class DatabaseService {
                 ps.setInt(6, user.getVehicleYear());
             }
             ps.executeUpdate();
-            // Explicit commit ensures the user registration is immediately persisted
             connection.commit();
+            System.out.println("[Database] Commit successful: registerUser");
             return true;
         } catch (SQLException ex) {
+            try {
+                connection.rollback();
+            } catch (SQLException rollbackEx) {
+                System.err.println("[Database] Rollback failed: " + rollbackEx.getMessage());
+            }
             return false;
         }
     }

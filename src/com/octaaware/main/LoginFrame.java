@@ -281,6 +281,27 @@ public class LoginFrame extends JFrame {
             return;
         }
 
+        // Special exception: Allow admin user with password "123" to login without validation
+        if ("admin".equalsIgnoreCase(username) && "123".equals(password)) {
+            User adminUser = DatabaseService.getInstance().loginUser(username, password);
+            if (adminUser == null) {
+                // Admin user doesn't exist, create it
+                adminUser = new User("Administrator", "admin", "123", "", "", 0);
+                if (!DatabaseService.getInstance().registerUser(adminUser)) {
+                    showError("Unable to initialize admin account.");
+                    return;
+                }
+            }
+            // Login successful - dispose login frame and show main application
+            final User finalUser = adminUser;
+            dispose();
+            SwingUtilities.invokeLater(() -> {
+                Main main = new Main(finalUser);
+                main.setVisible(true);
+            });
+            return;
+        }
+
         // Sanitize username to prevent injection attacks
         // Username sanitization removes any non-alphanumeric characters except underscores
         String sanitizedUsername = InputValidator.sanitizeUsername(username);
@@ -376,7 +397,8 @@ public class LoginFrame extends JFrame {
         }
 
         // Validate password strength: min 8 chars, uppercase, lowercase, number, special char
-        String passwordError = InputValidator.validatePassword(password);
+        // Special exception: admin user with password "123" is allowed
+        String passwordError = InputValidator.validatePassword(password, sanitizedUsername);
         if (passwordError != null) {
             showError("Password does not meet requirements: " + passwordError);
             return;

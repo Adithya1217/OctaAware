@@ -1,6 +1,5 @@
 package com.octaaware.main;
 
-import com.octaaware.db.DatabaseService;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -22,6 +21,19 @@ public class App {
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
+            try {
+                // Ensure SQLite driver is loaded before any database operations
+                ensureSqliteDriver();
+                System.out.println("[App] SQLite driver loaded successfully");
+            } catch (Exception e) {
+                System.err.println("[App] Failed to load SQLite driver: " + e.getMessage());
+                e.printStackTrace();
+                JOptionPane.showMessageDialog(null, 
+                    "Failed to initialize database driver. Please ensure sqlite-jdbc-3.50.3.0.jar is in the lib folder.",
+                    "Database Error", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            
             // Database connection is now lazy-loaded when first needed
             // This allows the UI to start quickly and only connect when required
             LoginFrame loginFrame = new LoginFrame();

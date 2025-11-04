@@ -54,12 +54,20 @@ public class InputValidator {
      * - At least one number
      * - At least one special character (!@#$%^&*()_+-=[]{}|;:,.<>?)
      * 
+     * Special exception: If username is "admin" and password is "123", validation passes.
+     * 
      * @param password The password to validate
+     * @param username The username associated with the password (for admin exception)
      * @return Validation result with error message if invalid, null if valid
      */
-    public static String validatePassword(String password) {
+    public static String validatePassword(String password, String username) {
         if (password == null || password.isEmpty()) {
             return "Password cannot be empty.";
+        }
+        
+        // Special exception: admin user with password "123"
+        if ("admin".equalsIgnoreCase(username) && "123".equals(password)) {
+            return null; // Valid for admin
         }
         
         // Check minimum length: 8 characters
@@ -101,6 +109,19 @@ public class InputValidator {
         }
         
         return null; // Valid password
+    }
+    
+    /**
+     * Validates password according to strong password requirements (legacy method for backward compatibility).
+     * Uses default empty username, so admin exception won't apply.
+     * 
+     * @param password The password to validate
+     * @return Validation result with error message if invalid, null if valid
+     * @deprecated Use validatePassword(String password, String username) instead
+     */
+    @Deprecated
+    public static String validatePassword(String password) {
+        return validatePassword(password, "");
     }
 
     /**
