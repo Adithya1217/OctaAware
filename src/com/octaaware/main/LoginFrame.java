@@ -2,6 +2,7 @@ package com.octaaware.main;
 
 import com.octaaware.db.DatabaseService;
 import com.octaaware.model.User;
+import com.octaaware.util.InputValidator;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
@@ -82,14 +83,24 @@ public class LoginFrame extends JFrame {
         title.setForeground(new Color(0x1C, 0xB5, 0xE0));
         titleBar.add(title, BorderLayout.WEST);
 
-        JLabel close = new JLabel("✕", SwingConstants.RIGHT);
-        close.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        close.setForeground(new Color(0x33, 0x33, 0x33));
+        // Close button - using emoji for better visibility
+        JLabel close = new JLabel("✖");
+        close.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 18));
+        close.setForeground(new Color(0x66, 0x66, 0x66));
         close.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
         close.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
                 dispose();
+                System.exit(0);
+            }
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                close.setForeground(new Color(0xFF, 0x33, 0x33));
+            }
+            @Override
+            public void mouseExited(MouseEvent e) {
+                close.setForeground(new Color(0x66, 0x66, 0x66));
             }
         });
         titleBar.add(close, BorderLayout.EAST);
@@ -250,24 +261,53 @@ public class LoginFrame extends JFrame {
         return label;
     }
 
+    /**
+     * Handles login button click with input validation and sanitization.
+     * Validates inputs, sanitizes them, and checks credentials against database.
+     */
     protected void onLoginClicked() {
+        // Get and trim inputs - sanitization prevents injection attacks
         String username = loginUsernameField.getText().trim();
         char[] passwordChars = loginPasswordField.getPassword();
         String password = new String(passwordChars).trim();
+        
+        // Clear password from memory immediately after use
         Arrays.fill(passwordChars, '\0');
         loginPasswordField.setText("");
 
+        // Basic validation: check for empty fields
         if (username.isEmpty() || password.isEmpty()) {
             showError("Please enter your username and password.");
             return;
         }
 
-        User user = DatabaseService.getInstance().loginUser(username, password);
-        if (user == null) {
-            showError("Invalid username or password.");
+        // Sanitize username to prevent injection attacks
+        // Username sanitization removes any non-alphanumeric characters except underscores
+        String sanitizedUsername = InputValidator.sanitizeUsername(username);
+        if (!sanitizedUsername.equals(username)) {
+            showError("Username contains invalid characters. Only letters, numbers, and underscores are allowed.");
             return;
         }
 
+        // Validate username format (must be 4-20 chars, start with letter, etc.)
+        String usernameError = InputValidator.validateUsername(sanitizedUsername);
+        if (usernameError != null) {
+            showError("Invalid username format: " + usernameError);
+            return;
+        }
+
+        // Sanitize password (though we don't store it in plain text, this prevents injection)
+        // Note: Password sanitization is minimal since we need to preserve special characters
+        // The PreparedStatement in DatabaseService prevents SQL injection
+
+        // Attempt login with sanitized inputs
+        User user = DatabaseService.getInstance().loginUser(sanitizedUsername, password);
+        if (user == null) {
+            showError("Invalid username or password. Please check your credentials and try again.");
+            return;
+        }
+
+        // Login successful - dispose login frame and show main application
         dispose();
         SwingUtilities.invokeLater(() -> {
             Main main = new Main(user);
@@ -275,15 +315,23 @@ public class LoginFrame extends JFrame {
         });
     }
 
+    /**
+     * Handles signup button click with comprehensive validation.
+     * Validates username, password strength, full name, and sanitizes all inputs.
+     */
     protected void onSignUpClicked() {
-        String fullName = signupFullNameField.getText().trim();
+        // Get and sanitize inputs to prevent injection attacks
+        String fullName = InputValidator.sanitizeInput(signupFullNameField.getText());
         String username = signupUsernameField.getText().trim();
         char[] passwordChars = signupPasswordField.getPassword();
         char[] confirmPasswordChars = signupConfirmPasswordField.getPassword();
         String password = new String(passwordChars);
         String confirmPassword = new String(confirmPasswordChars);
+        
         String make = (String) signupMakeCombo.getSelectedItem();
         String model = (String) signupModelCombo.getSelectedItem();
+        
+        // Validate and parse vehicle year
         int year;
         try {
             year = Integer.parseInt((String) signupYearCombo.getSelectedItem());
@@ -295,31 +343,70 @@ public class LoginFrame extends JFrame {
             return;
         }
 
+        // Clear password arrays from memory immediately
         Arrays.fill(passwordChars, '\0');
         Arrays.fill(confirmPasswordChars, '\0');
         clearSignupPasswordFields();
 
+        // Basic validation: check for empty fields
         if (fullName.isEmpty() || username.isEmpty() || password.isEmpty() || confirmPassword.isEmpty()) {
             showError("Please complete all required fields.");
             return;
         }
 
-        if (!password.equals(confirmPassword)) {
-            showError("Passwords do not match.");
+        // Validate full name format
+        String fullNameError = InputValidator.validateFullName(fullName);
+        if (fullNameError != null) {
+            showError("Invalid full name: " + fullNameError);
             return;
         }
 
-        User user = new User(fullName, username, password, make, model, year);
+        // Sanitize and validate username
+        String sanitizedUsername = InputValidator.sanitizeUsername(username);
+        if (!sanitizedUsername.equals(username)) {
+            showError("Username contains invalid characters. Only letters, numbers, and underscores are allowed.");
+            return;
+        }
+
+        // Validate username format: 4-20 chars, start with letter, only alphanumeric and underscore
+        String usernameError = InputValidator.validateUsername(sanitizedUsername);
+        if (usernameError != null) {
+            showError("Invalid username: " + usernameError);
+            return;
+        }
+
+        // Validate password strength: min 8 chars, uppercase, lowercase, number, special char
+        String passwordError = InputValidator.validatePassword(password);
+        if (passwordError != null) {
+            showError("Password does not meet requirements: " + passwordError);
+            return;
+        }
+
+        // Check password confirmation match
+        if (!password.equals(confirmPassword)) {
+            showError("Passwords do not match. Please ensure both password fields are identical.");
+            return;
+        }
+
+        // Sanitize vehicle make and model (though they're from dropdown, extra safety)
+        String sanitizedMake = InputValidator.sanitizeInput(make);
+        String sanitizedModel = InputValidator.sanitizeInput(model);
+
+        // Create user object with sanitized inputs
+        User user = new User(fullName, sanitizedUsername, password, sanitizedMake, sanitizedModel, year);
+        
+        // Attempt registration - DatabaseService uses PreparedStatement which prevents SQL injection
         boolean success = DatabaseService.getInstance().registerUser(user);
         if (!success) {
-            showError("Username already exists. Please choose another.");
+            showError("Username already exists. Please choose a different username.");
             return;
         }
 
+        // Registration successful
         JOptionPane.showMessageDialog(this, "Account created successfully! Please log in.",
                 "Welcome", JOptionPane.INFORMATION_MESSAGE);
         cardLayout.show(cardPanel, "login");
-        loginUsernameField.setText(username);
+        loginUsernameField.setText(sanitizedUsername);
         loginPasswordField.setText("");
     }
 

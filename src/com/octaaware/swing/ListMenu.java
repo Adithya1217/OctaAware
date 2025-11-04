@@ -33,9 +33,10 @@ public class ListMenu extends JList<Model_Menu> {
         setModel(model);
         setCellRenderer(new MenuItemRenderer());
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        // Let the parent menu paint the gradient background. Keep the list non-opaque
-        // so gradient shows through but allow renderer to paint selection backgrounds.
+        // Set a slightly darker background for better visibility
+        // The menu has a gradient, but we want the list area to be slightly darker
         setOpaque(false);
+        setBackground(new Color(0x1A, 0x1F, 0x2E)); // Darker blue-grey background
         addListSelectionListener(e -> {
             if (ignoreEvent || e.getValueIsAdjusting()) {
                 return;
@@ -101,23 +102,37 @@ public class ListMenu extends JList<Model_Menu> {
                     label.setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 18, 4, 10));
                     label.setOpaque(false);
                 } else if (menu.getType() == MenuType.MENU) {
-                    label.setFont(label.getFont().deriveFont(Font.PLAIN, 13f));
-                    label.setText(menu.getName());
-                    // Use icon if available, otherwise create a small placeholder icon
+                    // Use a font that supports emojis (Segoe UI Emoji or fallback to system default)
+                    Font baseFont = new Font("Segoe UI Emoji", Font.PLAIN, 13);
+                    if (baseFont.getFamily().equals("Dialog")) {
+                        // Fallback if Segoe UI Emoji not available
+                        baseFont = new Font("Segoe UI", Font.PLAIN, 13);
+                    }
+                    label.setFont(baseFont);
+                    
+                    // Use emoji as icon fallback instead of placeholder circles
+                    String emoji = getEmojiForMenu(menu.getName(), menu.getIcon());
+                    String menuText = emoji != null ? emoji + "  " + menu.getName() : menu.getName();
+                    label.setText(menuText);
+                    
+                    // Try to load icon, but if not available, use emoji in text instead
                     ImageIcon icon = loadIconSafely(menu.getIcon());
                     if (icon == null) {
-                        icon = createPlaceholderIcon(menu.getName(), 20, ITEM_COLOR);
+                        // No icon - emoji is already in text, set icon to null
+                        label.setIcon(null);
+                    } else {
+                        label.setIcon(icon);
                     }
-                    label.setIcon(icon);
+                    
                     label.setBorder(javax.swing.BorderFactory.createEmptyBorder(10, 18, 10, 10));
+                    // Menu text is always white for constant color
+                    label.setForeground(Color.WHITE);
                     // Show a visible selected background for better contrast
                     if (isSelected) {
                         label.setOpaque(true);
                         label.setBackground(new Color(0x00, 0x32, 0x60));
-                        label.setForeground(Color.WHITE);
                     } else {
                         label.setOpaque(false);
-                        label.setForeground(ITEM_COLOR);
                     }
                 } else {
                     label.setText(" ");
@@ -159,10 +174,65 @@ public class ListMenu extends JList<Model_Menu> {
             return new ImageIcon(url);
         }
 
+        /**
+         * Returns an emoji for the menu item based on its name or icon path.
+         * Returns null if no appropriate emoji is found.
+         */
+        private String getEmojiForMenu(String menuName, String iconPath) {
+            // Try to determine emoji from icon path first
+            if (iconPath != null) {
+                String iconName = iconPath;
+                int lastSlash = iconPath.lastIndexOf("/");
+                if (lastSlash >= 0 && lastSlash < iconPath.length() - 1) {
+                    iconName = iconPath.substring(lastSlash + 1);
+                }
+                int lastDot = iconName.lastIndexOf(".");
+                if (lastDot > 0) {
+                    iconName = iconName.substring(0, lastDot);
+                }
+                
+                // Map icon names to emojis
+                return switch (iconName.toLowerCase()) {
+                    case "dashboard" -> "📊";
+                    case "fuel" -> "⛽";
+                    case "station" -> "🏪";
+                    case "vehicle" -> "🚗";
+                    case "compatibility" -> "✅";
+                    case "settings" -> "⚙️";
+                    default -> null;
+                };
+            }
+            
+            // Fallback to menu name matching
+            if (menuName != null) {
+                String name = menuName.toLowerCase();
+                if (name.contains("dashboard")) return "📊";
+                if (name.contains("fuel") && name.contains("log")) return "⛽";
+                if (name.contains("station")) return "🏪";
+                if (name.contains("vehicle")) return "🚗";
+                if (name.contains("compatibility")) return "✅";
+                if (name.contains("setting")) return "⚙️";
+            }
+            
+            return null;
+        }
+        
         private ImageIcon createMenuIcon(String iconPath) {
-            // Create a distinct icon based on the icon name
-            String iconName = iconPath.substring(iconPath.lastIndexOf("/") + 1);
-            iconName = iconName.substring(0, iconName.lastIndexOf("."));
+            // This method is kept for backward compatibility but emojis are preferred
+            String iconName = iconPath;
+            if (iconPath != null) {
+                int lastSlash = iconPath.lastIndexOf("/");
+                if (lastSlash >= 0 && lastSlash < iconPath.length() - 1) {
+                    iconName = iconPath.substring(lastSlash + 1);
+                }
+                int lastDot = iconName.lastIndexOf(".");
+                if (lastDot > 0) {
+                    iconName = iconName.substring(0, lastDot);
+                }
+            }
+            if (iconName == null || iconName.isEmpty()) {
+                iconName = "?";
+            }
             Color iconColor = getColorForIcon(iconName);
             return createPlaceholderIcon(iconName, 24, iconColor);
         }

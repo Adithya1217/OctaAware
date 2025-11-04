@@ -49,6 +49,7 @@ public class Main extends JFrame {
 
         Header header = new Header();
         header.setOpaque(true);
+        header.setParentFrame(this); // Set parent frame for close/minimize buttons
         mainPanel.add(header, BorderLayout.NORTH);
 
         cardLayout = new CardLayout();

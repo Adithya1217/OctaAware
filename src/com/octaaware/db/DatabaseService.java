@@ -18,11 +18,23 @@ import java.util.Map;
 
 public class DatabaseService {
 
-    private static final String DB_URL = "jdbc:sqlite:octaaware.db";
+    // Use absolute path in user's home directory to ensure consistent database location
+    // This prevents database file creation in different directories based on working directory
+    private static final String DB_FILE_NAME = "octaaware.db";
+    private static String DB_URL;
     private static DatabaseService instance;
     private Connection connection;
     // Simple in-memory user store used when DB is not initialized.
     private final Map<String, User> inMemoryUsers = new HashMap<>();
+
+    static {
+        // Initialize database path to user's home directory for consistent location
+        // This ensures the database file is always in the same location regardless of
+        // where the application is run from
+        String userHome = System.getProperty("user.home");
+        String dbPath = new File(userHome, DB_FILE_NAME).getAbsolutePath();
+        DB_URL = "jdbc:sqlite:" + dbPath.replace("\\", "/");
+    }
 
     private DatabaseService() {
     }
@@ -35,19 +47,51 @@ public class DatabaseService {
     }
 
     public void initDatabase() throws SQLException {
-        if (connection != null) {
+        if (connection != null && isValidConnection()) {
             return;
         }
         ensureDatabaseFile();
         connection = DriverManager.getConnection(DB_URL);
+        // Explicitly set auto-commit to true for SQLite (default but ensures clarity)
+        // SQLite auto-commits each statement, but explicit setting ensures consistency
+        connection.setAutoCommit(true);
         createTables();
         seedVehicleCompatibility();
         seedFuelLogs();
     }
 
+    /**
+     * Validates that the database connection is still open and valid.
+     * This prevents using a stale or closed connection.
+     */
+    private boolean isValidConnection() {
+        if (connection == null) {
+            return false;
+        }
+        try {
+            // Check if connection is valid by attempting a simple query
+            return !connection.isClosed() && connection.isValid(1);
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Initializes the database connection if it hasn't been initialized yet.
+     * Validates existing connections before creating a new one.
+     */
     private synchronized void initializeIfNeeded() {
-        if (connection != null) {
+        if (connection != null && isValidConnection()) {
             return;
+        }
+        // If connection exists but is invalid, close it
+        if (connection != null) {
+            try {
+                connection.close();
+            } catch (SQLException e) {
+                // Ignore close errors
+            }
+            connection = null;
         }
         try {
             initDatabase();
@@ -57,13 +101,20 @@ public class DatabaseService {
         }
     }
 
+    /**
+     * Ensures the database file exists at the determined path.
+     * Uses the same path resolution as DB_URL to maintain consistency.
+     */
     private void ensureDatabaseFile() {
-        File dbFile = new File("octaaware.db");
+        String userHome = System.getProperty("user.home");
+        File dbFile = new File(userHome, DB_FILE_NAME);
         if (!dbFile.exists()) {
             try {
+                // Create parent directories if needed (shouldn't be needed for user.home, but safe)
+                dbFile.getParentFile().mkdirs();
                 dbFile.createNewFile();
             } catch (Exception e) {
-                throw new IllegalStateException("Unable to create database file", e);
+                throw new IllegalStateException("Unable to create database file at: " + dbFile.getAbsolutePath(), e);
             }
         }
     }
@@ -113,6 +164,9 @@ public class DatabaseService {
                     addVehicleBatch(ps, "Honda", "City", 2020, "E10 Compatible");
                     addVehicleBatch(ps, "Hyundai", "Creta", 2022, "E20 Compatible");
                 }
+                // Explicit commit to ensure data is persisted to disk
+                // SQLite auto-commits, but explicit commit ensures immediate persistence
+                connection.commit();
             }
         }
     }
@@ -128,6 +182,8 @@ public class DatabaseService {
                     addFuelLogBatch(ps, LocalDate.of(2025, 10, 2), 13420, 38.0, 3210.0, "BPCL Whitefield");
                     addFuelLogBatch(ps, LocalDate.of(2025, 10, 9), 13830, 42.0, 3640.0, "HPCL MG Road");
                 }
+                // Explicit commit to ensure data is persisted to disk
+                connection.commit();
             }
         }
     }
@@ -151,8 +207,15 @@ public class DatabaseService {
         ps.executeBatch();
     }
 
+    /**
+     * Adds a fuel log entry to the database.
+     * Uses explicit commit to ensure the data is immediately persisted to disk.
+     */
     public void addFuelLog(FuelLog log) throws SQLException {
         initializeIfNeeded();
+        if (connection == null) {
+            throw new SQLException("Database connection not available");
+        }
         String sql = "INSERT INTO fuel_logs (date, odometer, liters, cost, location) VALUES (?, ?, ?, ?, ?)";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, log.getDate().toString());
@@ -161,6 +224,9 @@ public class DatabaseService {
             ps.setDouble(4, log.getCost());
             ps.setString(5, log.getLocation());
             ps.executeUpdate();
+            // Explicit commit ensures the insert is immediately persisted to the database file
+            // This is critical for SQLite to write changes to disk
+            connection.commit();
         }
     }
 
@@ -331,6 +397,10 @@ public class DatabaseService {
         return String.format("\u20B9 %,.0f", amount);
     }
 
+    /**
+     * Registers a new user in the database.
+     * Uses explicit commit to ensure the user data is immediately persisted.
+     */
     public boolean registerUser(User user) {
         initializeIfNeeded();
         // If DB not initialized, use in-memory store for quick local testing.
@@ -360,6 +430,8 @@ public class DatabaseService {
                 ps.setInt(6, user.getVehicleYear());
             }
             ps.executeUpdate();
+            // Explicit commit ensures the user registration is immediately persisted
+            connection.commit();
             return true;
         } catch (SQLException ex) {
             return false;

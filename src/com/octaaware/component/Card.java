@@ -69,7 +69,19 @@ public class Card extends JPanel {
         if (iconPath == null || iconPath.isEmpty()) {
             return null;
         }
+        // Try multiple resource loading strategies for compatibility
         java.net.URL url = getClass().getResource(iconPath);
+        
+        // Try with leading slash if not present
+        if (url == null && !iconPath.startsWith("/")) {
+            url = getClass().getResource("/" + iconPath);
+        }
+        
+        // Try without leading slash if present
+        if (url == null && iconPath.startsWith("/")) {
+            url = getClass().getResource(iconPath.substring(1));
+        }
+        
         if (url == null) {
             if (missingIconLogged.add(iconPath)) {
                 System.err.println("[OctaAware] Missing card icon resource: " + iconPath);

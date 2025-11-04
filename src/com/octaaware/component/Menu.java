@@ -38,8 +38,10 @@ public class Menu extends JPanel {
         scroll.setBorder(null);
         scroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        // Keep the viewport opaque so the list background and selection is visible
+        // Keep the viewport opaque with a slightly darker background for better visibility
         scroll.getViewport().setOpaque(true);
+        scroll.getViewport().setBackground(new Color(0x1A, 0x1F, 0x2E)); // Darker blue-grey background
+        scroll.setOpaque(false);
         add(scroll);
     }
 
